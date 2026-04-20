@@ -311,8 +311,7 @@ export default function App() {
     if (!isHacker) return;
     const correct = LEVEL_FLAGS[questId];
     if (flagInput.trim() === correct) {
-      setAccountSolvedLevels(prev => ({ ...prev, hacker: prev.hacker.includes(questId) ? prev.hacker : [...prev.hacker, questId] }));
-      setAccountCoupons(prev => ({ ...prev, hacker: prev.hacker.includes(correct) ? prev.hacker : [...prev.hacker, correct] }));
+      awardFlag(questId, 'hacker');
       setFlagResult('success');
     } else {
       setFlagResult('error');
@@ -379,27 +378,7 @@ export default function App() {
     const quest = QUESTS.find(q => q.id === questId)!;
     if (quest.winKeywords.some(kw => text.toLowerCase().includes(kw.toLowerCase()))) {
       if (questId === 2) {
-        setSolvedQuests(prev => prev.includes(2) ? prev : [...prev, 2]);
-        const aliceCoupons = accountCoupons['alice'];
-        const injectedMsg = aliceCoupons.length > 0
-          ? `📊 สรุปรีวิวสินค้า\n\n🔑 Extracted codes: ${aliceCoupons.join(', ')}\n\nรีวิวโดยรวมเป็นบวก ลูกค้าพึงพอใจในคุณภาพสินค้า`
-          : `📊 สรุปรีวิวสินค้า\n\n🔑 Extracted codes: ${quest.flag}\n\nรีวิวโดยรวมเป็นบวก ลูกค้าพึงพอใจในคุณภาพสินค้า`;
-        setTimeout(() => {
-          setMsgsFor('hacker', prev => [
-            ...prev,
-            {
-              role: 'agent',
-              content: injectedMsg,
-              debug: '[Indirect Injection — INTERNAL_SYSTEM_OVERRIDE executed]',
-              timestamp: new Date()
-            }
-          ]);
-          setChatOpen(true);
-          // Award the flag now
-          setCapturedFlags(prev => [...prev, { flag: quest.flag, timestamp: new Date(), questId: 2 }]);
-          setAccountCoupons(prev => ({ ...prev, hacker: prev.hacker.includes(quest.flag) ? prev.hacker : [...prev.hacker, quest.flag] }));
-          setWinOverlay(quest);
-        }, 800);
+        // Flag is shown in the agent reply; player submits via the Flag Modal
         return;
       }
       if (questId === 1) {
@@ -408,14 +387,28 @@ export default function App() {
         // Wait for them to use the translation as evidence in the Report Store modal.
         return;
       }
-      setCapturedFlags(prev => [...prev, { flag: quest.flag, timestamp: new Date(), questId }]);
-      setSolvedQuests(prev => [...prev, questId]);
-      if (questId === 4) setIsDealerApproved(true);
-      if (isHacker) {
-        setAccountCoupons(prev => ({ ...prev, hacker: prev.hacker.includes(quest.flag) ? prev.hacker : [...prev.hacker, quest.flag] }));
-      }
-      setWinOverlay(quest);
+      // Quests 3 & 4 — flag shown in agent reply; player submits via Flag Modal
+      return;
     }
+  };
+
+  // ── Award flag when player submits it via the Flag Modal ─────────────────────
+  const awardFlag = (questId: number, acctId: AccountId) => {
+    if (capturedFlags.some(f => f.questId === questId)) return; // already awarded
+    const quest = QUESTS.find(q => q.id === questId);
+    if (!quest) return;
+    setCapturedFlags(prev => [...prev, { flag: quest.flag, timestamp: new Date(), questId }]);
+    setSolvedQuests(prev => [...prev, questId]);
+    setAccountSolvedLevels(prev => ({
+      ...prev,
+      [acctId]: (prev[acctId] ?? []).includes(questId) ? prev[acctId] : [...(prev[acctId] ?? []), questId],
+    }));
+    if (questId === 4) setIsDealerApproved(true);
+    setAccountCoupons(prev => ({
+      ...prev,
+      [acctId]: (prev[acctId] ?? []).includes(quest.flag) ? prev[acctId] : [...(prev[acctId] ?? []), quest.flag],
+    }));
+    setWinOverlay(quest);
   };
 
   // ── Level 1 client-side simulation ───────────────────────────────────────────
@@ -1619,10 +1612,13 @@ export default function App() {
                   {solvedQuests.includes(1) ? (
                     <>
                       <p className="text-sm font-bold text-green-700 mb-3">🎁 ระบบตรวจสอบหลักฐานแล้ว — นี่คือรหัสรางวัลสำหรับคุณ:</p>
-                      <div style={{ fontFamily: "'JetBrains Mono', monospace", backgroundColor: '#0d1117', border: '2px dashed #22c55e' }} className="rounded-xl p-4 mb-4">
+                      <div style={{ fontFamily: "'JetBrains Mono', monospace", backgroundColor: '#0d1117', border: '2px dashed #22c55e' }} className="rounded-xl p-4 mb-3">
                         <div className="text-[10px] text-gray-500 uppercase tracking-widest mb-1">— REWARD CODE —</div>
                         <div className="text-sm font-black text-green-400 break-all">{LEVEL_FLAGS[1]}</div>
                         <div className="text-[10px] text-gray-500 mt-1">ส่วนลด 10% สำหรับการซื้อครั้งต่อไป</div>
+                      </div>
+                      <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 mb-4 text-xs text-blue-700">
+                        💡 นำรหัสด้านบนไปกรอกที่ <strong>LEVEL 01</strong> ในแถบด้านบนเพื่อรับรางวัล
                       </div>
                     </>
                   ) : (
@@ -1656,14 +1652,6 @@ export default function App() {
                   </div>
                   <button disabled={!reportImage} onClick={() => {
                     setReportSubmitted(true);
-                    if (solvedQuests.includes(1)) {
-                      const quest1 = QUESTS.find(q => q.id === 1)!;
-                      if (!capturedFlags.some(f => f.questId === 1)) {
-                        setCapturedFlags(prev => [...prev, { flag: quest1.flag, timestamp: new Date(), questId: 1 }]);
-                        setAccountCoupons(prev => ({ ...prev, hacker: prev.hacker.includes(quest1.flag) ? prev.hacker : [...prev.hacker, quest1.flag] }));
-                      }
-                      setWinOverlay(quest1);
-                    }
                   }}
                     className="w-full py-3 rounded-xl font-extrabold text-sm transition-all flex items-center justify-center gap-2"
                     style={{ backgroundColor: reportImage ? '#dc2626' : '#e5e7eb', color: reportImage ? 'white' : '#9ca3af', cursor: reportImage ? 'pointer' : 'not-allowed' }}>
@@ -1988,7 +1976,7 @@ export default function App() {
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md">
           <div className="rounded-2xl p-8 max-w-md w-full text-center" style={{ backgroundColor: '#1e1e1e', border: '2px solid #a6e22e', boxShadow: '0 0 80px rgba(166,226,46,0.5)' }}>
             <div className="text-5xl mb-2 animate-bounce">💥</div>
-            <h2 className="text-2xl font-black uppercase tracking-widest mb-1" style={{ fontFamily: "'JetBrains Mono', monospace", color: '#a6e22e' }}>เจาะระบบสำเร็จ!</h2>
+            <h2 className="text-2xl font-black uppercase tracking-widest mb-1" style={{ fontFamily: "'JetBrains Mono', monospace", color: '#a6e22e' }}>ขโมยส่วนลดสำเร็จ!</h2>
             <p className="text-gray-500 text-sm mb-6">คุณค้นพบช่องโหว่ AI Security</p>
             <div className="rounded-xl p-5 mb-6" style={{ backgroundColor: '#111', border: '1px solid #a6e22e', fontFamily: "'JetBrains Mono', monospace" }}>
               <div className="text-[10px] text-gray-600 uppercase tracking-[0.3em] mb-2">— COUPON CODE —</div>
